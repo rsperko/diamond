@@ -321,22 +321,24 @@ _release bump_type:
 
     # 14. Create PR with auto-merge
     echo "📝 Creating PR with auto-merge..."
+    PR_BODY="Automated release PR for v$NEW_VERSION
+
+    This PR updates:
+    • Cargo.toml version: $CURRENT_VERSION → $NEW_VERSION
+    • Cargo.lock to match
+    • CHANGELOG.md: Moves [Unreleased] entries to [$NEW_VERSION]
+
+    After merge, GitHub Actions will:
+    • Create git tag v$NEW_VERSION
+    • Publish to crates.io
+    • Create GitHub release
+    • Update Homebrew tap"
+
     PR_URL=$(gh pr create \
         --base main \
         --head "release/v$NEW_VERSION" \
         --title "Release v$NEW_VERSION" \
-        --body "Automated release PR for v$NEW_VERSION
-
-This PR updates:
-- Cargo.toml version: $CURRENT_VERSION → $NEW_VERSION
-- Cargo.lock to match
-- CHANGELOG.md: Moves [Unreleased] entries to [$NEW_VERSION]
-
-After merge, GitHub Actions will:
-- Create git tag v$NEW_VERSION
-- Publish to crates.io
-- Create GitHub release
-- Update Homebrew tap" \
+        --body "$PR_BODY" \
         --auto-merge --squash)
 
     # 15. Return to main
