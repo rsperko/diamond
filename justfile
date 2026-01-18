@@ -338,8 +338,10 @@ _release bump_type:
         --base main \
         --head "release/v$NEW_VERSION" \
         --title "Release v$NEW_VERSION" \
-        --body "$PR_BODY" \
-        --auto-merge --squash)
+        --body "$PR_BODY")
+
+    # Enable auto-merge (requires repo to have auto-merge enabled in settings)
+    gh pr merge "$PR_URL" --auto --squash
 
     # 15. Return to main
     git checkout main
