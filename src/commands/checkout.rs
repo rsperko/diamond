@@ -1,7 +1,10 @@
 use crate::branch_tree::{build_branch_tree, find_current_branch_index, format_indent, MARKER_CURRENT, MARKER_OTHER};
+use crate::commands::merged_branch;
+use crate::forge::PrState;
 use crate::git_gateway::GitGateway;
 use crate::program_name::program_name;
 use crate::ref_store::RefStore;
+use crate::ui;
 use anyhow::Result;
 use ratatui::{
     backend::CrosstermBackend,
@@ -57,6 +60,10 @@ pub fn run(
         let _ = gateway.fetch_diamond_ref_for_branch(&target);
 
         println!("Checked out '{}'", target);
+
+        // Check if branch has a merged PR and offer cleanup
+        check_merged_and_offer_cleanup(&gateway, &ref_store, &target)?;
+
         return Ok(());
     }
 
@@ -79,6 +86,56 @@ pub fn run(
 
         // Fetch diamond ref for this branch from remote (best effort)
         let _ = gateway.fetch_diamond_ref_for_branch(&target);
+
+        // Check if branch has a merged PR and offer cleanup
+        check_merged_and_offer_cleanup(&gateway, &ref_store, &target)?;
+    }
+
+    Ok(())
+}
+
+/// Check if a branch has a merged PR and offer to delete it
+fn check_merged_and_offer_cleanup(gateway: &GitGateway, ref_store: &RefStore, branch: &str) -> Result<()> {
+    // Skip check for trunk
+    if let Ok(Some(trunk)) = ref_store.get_trunk() {
+        if trunk == branch {
+            return Ok(());
+        }
+    }
+
+    // Check PR status using shared helper
+    let pr_info = match merged_branch::get_pr_info(branch) {
+        Some(info) if info.state == PrState::Merged => info,
+        _ => return Ok(()), // No PR, not merged, or couldn't check
+    };
+
+    // Branch has a merged PR - warn and offer cleanup
+    ui::warning(&format!(
+        "Branch '{}' has a merged PR (#{})",
+        branch, pr_info.number
+    ));
+
+    // Use confirm_optional which returns false in non-TTY mode
+    if ui::confirm_optional("Delete this branch and switch to trunk?", false)? {
+        let trunk = ref_store.require_trunk()?;
+
+        // Switch to trunk first
+        gateway.checkout_branch_worktree_safe(&trunk)?;
+
+        // Remove from Diamond metadata
+        ref_store.remove_parent(branch)?;
+
+        // Delete the git branch
+        gateway.delete_branch(branch)?;
+
+        ui::bullet_success(&format!("Deleted {}", branch));
+        ui::step(&format!("Switched to {}", trunk));
+    } else {
+        ui::hint(&format!(
+            "  Consider: {} delete {}",
+            program_name(),
+            branch
+        ));
     }
 
     Ok(())

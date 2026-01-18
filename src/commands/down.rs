@@ -1,3 +1,4 @@
+use crate::commands::merged_branch;
 use crate::git_gateway::GitGateway;
 use crate::ref_store::RefStore;
 use anyhow::Result;
@@ -16,6 +17,7 @@ pub fn run(steps: usize) -> Result<()> {
     // Silent cleanup of orphaned refs (handles branches deleted via git/IDE)
     gateway.cleanup_orphaned_refs_silently();
 
+    let trunk = ref_store.get_trunk()?;
     let mut current = gateway.get_current_branch_name()?;
 
     for step in 0..steps {
@@ -35,6 +37,11 @@ pub fn run(steps: usize) -> Result<()> {
             println!("Switched to parent branch: {}", parent);
         } else {
             println!("Step {}: switched to {}", step + 1, parent);
+        }
+
+        // Warn if navigated to a branch with merged PR (skip trunk - it's never merged)
+        if trunk.as_ref() != Some(&parent) {
+            merged_branch::warn_if_merged(&parent);
         }
 
         current = parent;

@@ -2,6 +2,8 @@ use anyhow::Result;
 use colored::Colorize;
 
 use crate::cache::Cache;
+use crate::commands::merged_branch;
+use crate::forge::PrState;
 use crate::git_gateway::{BranchSyncState, GitGateway};
 use crate::program_name::program_name;
 use crate::ref_store::RefStore;
@@ -208,9 +210,15 @@ pub fn run(branch: Option<String>) -> Result<()> {
     };
     println!("  {}: {}", "Remote".bold(), remote_status);
 
-    // PR URL (from cache)
+    // PR URL (from cache) with live state from forge
     if let Some(url) = cache.get_pr_url(&target) {
-        println!("  {}: {}", "PR".bold(), url.cyan());
+        // Check PR state from forge for live status
+        let state_display = get_pr_state_display(&target);
+        if state_display.is_empty() {
+            println!("  {}: {}", "PR".bold(), url.cyan());
+        } else {
+            println!("  {}: {} {}", "PR".bold(), url.cyan(), state_display);
+        }
     } else {
         println!("  {}: {}", "PR".bold(), "(not submitted)".dimmed());
     }
@@ -246,6 +254,19 @@ pub fn run(branch: Option<String>) -> Result<()> {
     }
 
     Ok(())
+}
+
+/// Get the PR state display string (colored) for a branch
+/// Returns empty string if PR state can't be determined or is Open
+fn get_pr_state_display(branch: &str) -> String {
+    match merged_branch::get_pr_info(branch) {
+        Some(pr_info) => match pr_info.state {
+            PrState::Merged => "[merged]".green().to_string(),
+            PrState::Closed => "[closed]".red().to_string(),
+            PrState::Open => String::new(), // No display for open (normal state)
+        },
+        None => String::new(),
+    }
 }
 
 #[cfg(test)]

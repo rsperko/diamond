@@ -7,6 +7,7 @@ pub mod get;
 pub mod init;
 pub mod log;
 pub mod merge;
+pub mod merged_branch;
 pub mod modify;
 pub mod passthrough;
 pub mod pop;

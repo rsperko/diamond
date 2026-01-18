@@ -1,3 +1,4 @@
+use crate::commands::merged_branch;
 use crate::git_gateway::GitGateway;
 use crate::program_name::program_name;
 use crate::ref_store::RefStore;
@@ -68,6 +69,9 @@ pub fn run(steps: usize, to: Option<String>) -> Result<()> {
             println!("Step {}: switched to {}", step + 1, child);
         }
 
+        // Warn if navigated to a branch with merged PR
+        merged_branch::warn_if_merged(child);
+
         current_branch.clone_from(child);
     }
 
@@ -90,6 +94,9 @@ fn navigate_to_branch(gateway: &GitGateway, ref_store: &RefStore, from: &str, ta
     // Checkout the target branch safely (fail if uncommitted changes)
     gateway.checkout_branch_worktree_safe(target)?;
     println!("Switched to descendant branch: {}", target);
+
+    // Warn if navigated to a branch with merged PR
+    merged_branch::warn_if_merged(target);
 
     Ok(())
 }

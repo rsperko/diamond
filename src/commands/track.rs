@@ -1,6 +1,8 @@
+use crate::forge::{get_forge, PrState};
 use crate::git_gateway::GitGateway;
 use crate::program_name::program_name;
 use crate::ref_store::RefStore;
+use crate::ui;
 use anyhow::{Context, Result};
 use colored::Colorize;
 
@@ -21,6 +23,58 @@ pub fn run_track(branch: Option<String>, parent: Option<String>) -> Result<()> {
     if ref_store.is_tracked(&branch_name)? {
         println!("{} Branch '{}' is already tracked", "Note:".yellow(), branch_name);
         return Ok(());
+    }
+
+    // Check if branch has a merged or closed PR
+    // This prevents tracking branches that are effectively done
+    if let Ok(forge) = get_forge(None) {
+        if forge.check_auth().is_ok() {
+            if let Ok(Some(pr_info)) = forge.pr_exists(&branch_name) {
+                match pr_info.state {
+                    PrState::Merged => {
+                        // Auto-delete branches with merged PRs
+                        let gateway = GitGateway::new()?;
+                        let trunk = ref_store.get_trunk()?.ok_or_else(|| {
+                            anyhow::anyhow!(
+                                "No trunk branch configured. Run '{} init' first.",
+                                program_name()
+                            )
+                        })?;
+
+                        // Switch to trunk first (if we're on the branch being deleted)
+                        let current = gateway.get_current_branch_name()?;
+                        if current == branch_name {
+                            gateway.checkout_branch_worktree_safe(&trunk)?;
+                        }
+
+                        // Delete the branch
+                        gateway.delete_branch(&branch_name)?;
+
+                        ui::step(&format!(
+                            "Branch '{}' has a merged PR (#{})",
+                            branch_name, pr_info.number
+                        ));
+                        ui::bullet_success(&format!("Deleted {}", branch_name));
+                        ui::step(&format!("Switched to {}", trunk));
+                        return Ok(());
+                    }
+                    PrState::Closed => {
+                        // Prompt for closed PRs (not merged, just closed)
+                        ui::warning(&format!(
+                            "Branch '{}' has a closed PR (#{})",
+                            branch_name, pr_info.number
+                        ));
+                        if !ui::confirm("Track anyway?", false)? {
+                            ui::step("Cancelled");
+                            return Ok(());
+                        }
+                    }
+                    PrState::Open => {
+                        // Open PRs are fine to track
+                    }
+                }
+            }
+        }
     }
 
     // Determine parent: explicit parent or default to trunk

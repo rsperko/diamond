@@ -6,7 +6,7 @@ use crate::cache::Cache;
 use crate::ui;
 use crate::commands::cleanup::{cleanup_merged_branches_for_sync_async, find_merged_prs_async};
 use crate::context::ExecutionContext;
-use crate::forge::get_async_forge;
+use crate::forge::{get_async_forge, PrState};
 use crate::git_gateway::GitGateway;
 use crate::operation_log::{Operation, OperationRecorder};
 use crate::program_name::program_name;
@@ -265,6 +265,32 @@ async fn run_sync(force: bool, no_cleanup: bool, keep: bool, restack: bool, verb
     // This handles the case where a parent branch was merged/deleted via GitHub
     // and child branches are now "orphaned" (parent doesn't exist in git)
     repair_orphaned_branches(&gateway, &ref_store, &trunk)?;
+
+    // Check if current branch is untracked but has a merged PR
+    // This handles the case where a user is on a branch created outside Diamond
+    // whose PR has already been merged on GitHub
+    if original_branch != trunk && !ref_store.is_tracked(&original_branch)? {
+        if let Ok(forge) = get_async_forge(None) {
+            if forge.check_auth().is_ok() {
+                if let Ok(Some(pr_info)) = forge.pr_exists(&original_branch) {
+                    if pr_info.state == PrState::Merged {
+                        // Switch to trunk first
+                        gateway.checkout_branch_worktree_safe(&trunk)?;
+
+                        // Delete the merged branch
+                        gateway.delete_branch(&original_branch)?;
+
+                        ui::step(&format!(
+                            "Current branch '{}' has a merged PR (#{})",
+                            original_branch, pr_info.number
+                        ));
+                        ui::bullet_success(&format!("Deleted {}", original_branch));
+                        ui::step(&format!("Switched to {}", trunk));
+                    }
+                }
+            }
+        }
+    }
 
     // Find all branches that need rebasing (roots are branches whose parent is trunk)
     let all_branches = ref_store.collect_branches_dfs(std::slice::from_ref(&trunk))?;

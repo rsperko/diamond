@@ -1,4 +1,5 @@
-use crate::commands::restack;
+use crate::commands::{merged_branch, restack};
+use crate::forge::PrState;
 use crate::git_gateway::GitGateway;
 use crate::program_name::program_name;
 use crate::ref_store::RefStore;
@@ -51,6 +52,28 @@ pub fn run(
             current_branch,
             program_name()
         );
+    }
+
+    // Check if current branch has a merged PR - block modification
+    // Modifying merged branches is almost always a mistake
+    if into.is_none() {
+        if let Some(pr_info) = merged_branch::get_pr_info(&current_branch) {
+            if pr_info.state == PrState::Merged {
+                let trunk_name = trunk.as_deref().unwrap_or("main");
+                anyhow::bail!(
+                    "Branch '{}' has a merged PR (#{}). Modifying merged branches is not recommended.\n\n\
+                    To clean up:\n\
+                    • {} checkout {}\n\
+                    • {} delete {}",
+                    current_branch,
+                    pr_info.number,
+                    program_name(),
+                    trunk_name,
+                    program_name(),
+                    current_branch
+                );
+            }
+        }
     }
 
     // Validate current branch's parent exists (for non-trunk branches)

@@ -1,4 +1,6 @@
+use crate::commands::merged_branch;
 use crate::context::ExecutionContext;
+use crate::forge::PrState;
 use crate::git_gateway::{BackupRef, GitGateway};
 use crate::operation_log::{Operation, OperationRecorder};
 use crate::program_name::program_name;
@@ -81,7 +83,35 @@ pub fn run(name: Option<String>, reparent: bool, force: bool, upstack: bool, dow
     }
 
     // Check if branch is merged (if not force, require confirmation)
+    // First check PR status (handles squash-merged PRs that git can't detect)
+    let mut pr_is_merged = false;
     if !force {
+        if let Some(pr_info) = merged_branch::get_pr_info(&name) {
+            match pr_info.state {
+                PrState::Merged => {
+                    // PR is merged - skip git merge check (handles squash-merge)
+                    ui::step(&format!(
+                        "Branch '{}' has a merged PR (#{})",
+                        name, pr_info.number
+                    ));
+                    pr_is_merged = true;
+                }
+                PrState::Closed => {
+                    // PR was closed without merging - warn but allow delete
+                    ui::warning(&format!(
+                        "Branch '{}' has a closed (not merged) PR (#{})",
+                        name, pr_info.number
+                    ));
+                }
+                PrState::Open => {
+                    // PR is still open - fall through to git merge check
+                }
+            }
+        }
+    }
+
+    // Fall back to git merge check if PR status didn't confirm merge
+    if !force && !pr_is_merged {
         let trunk = ref_store.require_trunk()?;
         match gateway.is_branch_merged(&name, &trunk) {
             Ok(true) => {} // Branch is merged, proceed
