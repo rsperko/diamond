@@ -1,0 +1,12 @@
+# Cargo audit configuration
+# https://rustsec.org/
+
+[advisories]
+# Advisories to ignore (with justification)
+ignore = [
+    # lru 0.16.2 - unsound IterMut implementation
+    # This is a transitive dependency from ratatui-core that we cannot easily update.
+    # The unsound behavior only affects IterMut usage which we don't use directly.
+    # Tracking: https://rustsec.org/advisories/RUSTSEC-2026-0002
+    "RUSTSEC-2026-0002",
+]
