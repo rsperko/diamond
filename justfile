@@ -340,8 +340,11 @@ _release bump_type:
         --title "Release v$NEW_VERSION" \
         --body "$PR_BODY")
 
-    # Enable auto-merge (requires repo to have auto-merge enabled in settings)
-    gh pr merge "$PR_URL" --auto --squash
+    # Try to enable auto-merge (may fail if not enabled in repo settings)
+    AUTO_MERGE_ENABLED=true
+    if ! gh pr merge "$PR_URL" --auto --squash 2>/dev/null; then
+        AUTO_MERGE_ENABLED=false
+    fi
 
     # 15. Return to main
     git checkout main
@@ -354,16 +357,25 @@ _release bump_type:
     echo ""
     echo "🔗 PR URL: $PR_URL"
     echo ""
-    echo "📊 What happens next:"
-    echo "  1. CI runs on the PR (~30 seconds)"
-    echo "  2. PR auto-merges when CI passes"
-    echo "  3. GitHub Actions publishes the release (~1 minute)"
+    if [ "$AUTO_MERGE_ENABLED" = "true" ]; then
+        echo "📊 What happens next:"
+        echo "  1. CI runs on the PR"
+        echo "  2. PR auto-merges when CI passes"
+        echo "  3. GitHub Actions publishes the release"
+    else
+        echo "⚠️  Auto-merge not enabled on this repository."
+        echo ""
+        echo "📊 Next steps:"
+        echo "  1. Wait for CI to pass"
+        echo "  2. Merge manually: gh pr merge $PR_URL --squash"
+        echo "  3. GitHub Actions will publish the release after merge"
+    fi
     echo ""
     echo "Monitor progress:"
     echo "  • PR: $PR_URL"
     echo "  • Actions: https://github.com/rsperko/diamond/actions"
     echo ""
-    echo "After ~1-2 minutes, pull the changes:"
+    echo "After merge, pull the changes:"
     echo "  git pull"
     echo ""
 
